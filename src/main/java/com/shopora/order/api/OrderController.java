@@ -1,8 +1,45 @@
 package com.shopora.order.api;
-import jakarta.validation.Valid; import jakarta.validation.constraints.*; import org.springframework.http.HttpStatus; import org.springframework.web.bind.annotation.*; import java.util.*;
-@RestController @RequestMapping("/api/orders") public class OrderController {
- @PostMapping @ResponseStatus(HttpStatus.CREATED) public Map<String,Object> create(@Valid @RequestBody CreateOrderRequest req){return Map.of("message","Order service starter: persistence and checkout orchestration are next","status","PENDING_PAYMENT","items",req.items());}
- @GetMapping("/{orderId}") public Map<String,Object> get(@PathVariable String orderId){return Map.of("orderId",orderId,"status","NOT_IMPLEMENTED","note","Add order database and lifecycle in implementation step");}
- @GetMapping public List<Map<String,Object>> list(){return List.of();}
- public record CreateOrderRequest(@NotBlank String customerId,@NotEmpty List<@Valid Item> items){public record Item(@NotBlank String productId,@Min(1) int quantity){}}
+
+import java.util.List;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import com.shopora.order.dto.CreateOrderRequest;
+import com.shopora.order.dto.OrderResponse;
+import com.shopora.order.service.OrderService;
+
+@RestController
+@RequestMapping("/api/orders")
+@CrossOrigin(origins = "*")
+public class OrderController {
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public OrderResponse create(@Valid @RequestBody CreateOrderRequest request) {
+        return orderService.createOrder(request);
+    }
+
+    @GetMapping("/{id}")
+    public OrderResponse get(@PathVariable String id) {
+        return orderService.getOrder(id);
+    }
+
+    @GetMapping
+    public List<OrderResponse> list(@RequestParam(required = false) String userId) {
+        if (userId != null && !userId.isBlank()) {
+            return orderService.getOrdersByUser(userId);
+        }
+        return java.util.Collections.emptyList();
+    }
+
+    @PatchMapping("/{id}/payment-status")
+    public OrderResponse updatePaymentStatus(@PathVariable String id,
+                                             @RequestParam String paymentStatus) {
+        return orderService.updatePaymentStatus(id, paymentStatus);
+    }
 }
