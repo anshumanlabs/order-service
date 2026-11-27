@@ -1,10 +1,10 @@
-package com.shopora.order;
+package com.shopora.order.api;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shopora.order.api.OrderController;
 import com.shopora.order.dto.CreateOrderRequest;
 import com.shopora.order.dto.OrderResponse;
 import com.shopora.order.service.OrderService;
@@ -12,10 +12,11 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 
 @WebMvcTest(OrderController.class)
 class OrderControllerTest {
@@ -24,7 +25,7 @@ class OrderControllerTest {
 
   @Autowired private ObjectMapper objectMapper;
 
-  @MockBean private OrderService orderService;
+  @MockitoBean private OrderService orderService;
 
   private CreateOrderRequest request() {
     return new CreateOrderRequest(
@@ -42,23 +43,25 @@ class OrderControllerTest {
         null);
   }
 
+  private OrderResponse response() {
+    return new OrderResponse(
+        "ord-1",
+        "user-1",
+        List.of(),
+        null,
+        new BigDecimal("100.00"),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        new BigDecimal("100.00"),
+        "PLACED",
+        "PENDING",
+        "2026-01-01T00:00:00");
+  }
+
   @Test
   void createOrderReturnsCreated() throws Exception {
-    OrderResponse response =
-        new OrderResponse(
-            "ord-1",
-            "user-1",
-            List.of(),
-            null,
-            new BigDecimal("100.00"),
-            BigDecimal.ZERO,
-            BigDecimal.ZERO,
-            new BigDecimal("100.00"),
-            "PLACED",
-            "PENDING",
-            "2026-01-01T00:00:00");
-    org.mockito.Mockito.when(orderService.createOrder(org.mockito.ArgumentMatchers.any()))
-        .thenReturn(response);
+
+    when(orderService.createOrder(any())).thenReturn(response());
 
     mockMvc
         .perform(
@@ -72,20 +75,8 @@ class OrderControllerTest {
 
   @Test
   void getOrderReturnsOk() throws Exception {
-    OrderResponse response =
-        new OrderResponse(
-            "ord-1",
-            "user-1",
-            List.of(),
-            null,
-            new BigDecimal("100.00"),
-            BigDecimal.ZERO,
-            BigDecimal.ZERO,
-            new BigDecimal("100.00"),
-            "PLACED",
-            "PENDING",
-            null);
-    org.mockito.Mockito.when(orderService.getOrder("ord-1")).thenReturn(response);
+
+    when(orderService.getOrder("ord-1")).thenReturn(response());
 
     mockMvc
         .perform(get("/api/orders/ord-1"))
@@ -95,20 +86,8 @@ class OrderControllerTest {
 
   @Test
   void listByUserIdReturnsOrders() throws Exception {
-    OrderResponse response =
-        new OrderResponse(
-            "ord-1",
-            "user-1",
-            List.of(),
-            null,
-            new BigDecimal("100.00"),
-            BigDecimal.ZERO,
-            BigDecimal.ZERO,
-            new BigDecimal("100.00"),
-            "PLACED",
-            "PENDING",
-            null);
-    org.mockito.Mockito.when(orderService.getOrdersByUser("user-1")).thenReturn(List.of(response));
+
+    when(orderService.getOrdersByUser("user-1")).thenReturn(List.of(response()));
 
     mockMvc
         .perform(get("/api/orders").param("userId", "user-1"))
