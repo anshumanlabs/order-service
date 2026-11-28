@@ -1,5 +1,17 @@
 package com.shopora.order.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
+
 import com.shopora.order.dto.CreateOrderRequest;
 import com.shopora.order.dto.OrderItemResponse;
 import com.shopora.order.dto.OrderResponse;
@@ -9,115 +21,180 @@ import com.shopora.order.model.Order;
 import com.shopora.order.model.OrderItem;
 import com.shopora.order.model.ShippingAddress;
 import com.shopora.order.repository.OrderRepository;
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.stream.Collectors;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OrderService {
-  private final OrderRepository orderRepository;
 
-  public OrderService(OrderRepository orderRepository) {
+  private final OrderRepository orderRepository;
+  private final ProductCatalogClient productCatalogClient;
+
+  public OrderService(
+      OrderRepository orderRepository,
+      ProductCatalogClient productCatalogClient) {
+
     this.orderRepository = orderRepository;
+    this.productCatalogClient = productCatalogClient;
   }
 
   @Transactional
-  public OrderResponse createOrder(CreateOrderRequest request) {
-    ShippingAddress address =
-        new ShippingAddress(
-            request.shippingAddress().fullName(),
-            request.shippingAddress().email(),
-            request.shippingAddress().phone(),
-            request.shippingAddress().address(),
-            request.shippingAddress().city(),
-            request.shippingAddress().state(),
-            request.shippingAddress().pincode());
+  public OrderResponse createOrder(
+      String authenticatedUserId,
+      CreateOrderRequest request) {
 
-    List<OrderItem> items =
-        request.items().stream()
-            .map(i -> new OrderItem(i.productId(), i.name(), i.image(), i.price(), i.quantity()))
-            .collect(Collectors.toList());
+    if (authenticatedUserId == null || authenticatedUserId.isBlank()) {
+      throw new ResponseStatusException(
+          HttpStatus.UNAUTHORIZED,
+          "Authentication is required");
+    }
+
+    ShippingAddress address = new ShippingAddress(
+        request.shippingAddress().fullName(),
+        request.shippingAddress().email(),
+        request.shippingAddress().phone(),
+        request.shippingAddress().address(),
+        request.shippingAddress().city(),
+        request.shippingAddress().state(),
+        request.shippingAddress().pincode());
+
+    List<OrderItem> orderItems = new ArrayList<>();
+    BigDecimal subtotal = BigDecimal.ZERO;
+
+    for (CreateOrderRequest.CreateOrderItem requestedItem : request.items()) {
+      ProductPricingResponse product = fetchProduct(requestedItem.productId());
+
+      if (product == null || !product.active()) {
+        throw new ResponseStatusException(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            "Product is unavailable: " + requestedItem.productId());
+      }
+
+      if (product.stock() < requestedItem.quantity()) {
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT,
+            "Insufficient stock for product: " + requestedItem.productId());
+      }
+
+      BigDecimal price =
+          product.price().setScale(2, RoundingMode.HALF_UP);
+
+      subtotal = subtotal.add(
+          price.multiply(BigDecimal.valueOf(requestedItem.quantity())));
+
+      orderItems.add(new OrderItem(
+          String.valueOf(product.id()),
+          product.name(),
+          product.image(),
+          price,
+          requestedItem.quantity()));
+    }
+
+    subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+
+    // Centralized demo pricing policy. The browser does not set these values.
+    BigDecimal discount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+    BigDecimal shipping =
+        subtotal.compareTo(new BigDecimal("999.00")) >= 0
+            ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+            : new BigDecimal("49.00");
 
     BigDecimal total =
-        items.stream()
-            .map(i -> i.getPrice().multiply(BigDecimal.valueOf(i.getQuantity())))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        subtotal.subtract(discount).add(shipping)
+            .setScale(2, RoundingMode.HALF_UP);
 
-    Order order =
-        new Order(
-            request.userId(),
-            request.subtotal(),
-            request.discount(),
-            request.shipping(),
-            total,
-            request.orderStatus() == null ? "PLACED" : request.orderStatus(),
-            request.paymentStatus() == null ? "PENDING" : request.paymentStatus(),
-            address,
-            items);
+    Order order = new Order(
+        authenticatedUserId,
+        subtotal,
+        discount,
+        shipping,
+        total,
+        address,
+        orderItems);
 
-    order.setCreatedAt(LocalDateTime.now());
-    Order saved = orderRepository.save(order);
-    return toResponse(saved);
+    return toResponse(orderRepository.save(order));
   }
 
   @Transactional(readOnly = true)
-  public OrderResponse getOrder(String id) {
-    Order order =
-        orderRepository.findByIdFetchItems(id).orElseThrow(() -> new OrderNotFoundException(id));
+  public OrderResponse getOrder(
+      String authenticatedUserId,
+      String orderId) {
+
+    Order order = orderRepository.findOwnedOrder(
+            orderId,
+            authenticatedUserId)
+        .orElseThrow(() -> new OrderNotFoundException(orderId));
+
     return toResponse(order);
   }
 
   @Transactional(readOnly = true)
-  public List<OrderResponse> getOrdersByUser(String userId) {
-    return orderRepository.findByUserId(userId).stream()
+  public List<OrderResponse> getOrdersByUser(String authenticatedUserId) {
+    return orderRepository.findAllByUserIdFetchItems(authenticatedUserId)
+        .stream()
         .map(this::toResponse)
-        .collect(Collectors.toList());
+        .toList();
   }
 
   @Transactional
-  public OrderResponse updatePaymentStatus(String orderId, String paymentStatus) {
-    Order order =
-        orderRepository
-            .findByIdFetchItems(orderId)
-            .orElseThrow(() -> new OrderNotFoundException(orderId));
-    order.setPaymentStatus(paymentStatus);
-    if ("SUCCESS".equalsIgnoreCase(paymentStatus)) {
-      order.setOrderStatus("PROCESSING");
+  public OrderResponse applyPaymentResult(
+      String orderId,
+      String paymentStatus) {
+
+    Order order = orderRepository.findByIdFetchItems(orderId)
+        .orElseThrow(() -> new OrderNotFoundException(orderId));
+
+    order.applyPaymentResult(paymentStatus);
+
+    return toResponse(orderRepository.save(order));
+  }
+
+  private ProductPricingResponse fetchProduct(String productId) {
+    try {
+      return productCatalogClient.getProduct(productId);
+    } catch (HttpClientErrorException.NotFound exception) {
+      throw new ResponseStatusException(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          "Unknown product: " + productId);
+    } catch (RestClientException exception) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE,
+          "Product catalog is unavailable");
     }
-    Order saved = orderRepository.save(order);
-    return toResponse(saved);
   }
 
   private OrderResponse toResponse(Order order) {
-    List<OrderItemResponse> itemResponses =
-        order.getItems().stream()
-            .map(
-                i ->
-                    new OrderItemResponse(
-                        i.getProductId(), i.getName(), i.getImage(), i.getPrice(), i.getQuantity()))
-            .collect(Collectors.toList());
+    List<OrderItemResponse> itemResponses = order.getItems()
+        .stream()
+        .map(item -> new OrderItemResponse(
+            item.getProductId(),
+            item.getName(),
+            item.getImage(),
+            item.getPrice(),
+            item.getQuantity()))
+        .toList();
+
+    ShippingAddress address = order.getShippingAddress();
 
     return new OrderResponse(
         order.getId(),
         order.getUserId(),
         itemResponses,
         new ShippingAddressResponse(
-            order.getShippingAddress().getFullName(),
-            order.getShippingAddress().getEmail(),
-            order.getShippingAddress().getPhone(),
-            order.getShippingAddress().getAddress(),
-            order.getShippingAddress().getCity(),
-            order.getShippingAddress().getState(),
-            order.getShippingAddress().getPincode()),
+            address.getFullName(),
+            address.getEmail(),
+            address.getPhone(),
+            address.getAddress(),
+            address.getCity(),
+            address.getState(),
+            address.getPincode()),
         order.getSubtotal(),
         order.getDiscount(),
         order.getShipping(),
         order.getTotal(),
         order.getOrderStatus(),
         order.getPaymentStatus(),
-        order.getCreatedAt() == null ? null : order.getCreatedAt().toString());
+        order.getCreatedAt() == null
+            ? null
+            : order.getCreatedAt().toString());
   }
 }

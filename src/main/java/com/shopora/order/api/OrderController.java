@@ -1,17 +1,27 @@
 package com.shopora.order.api;
 
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.shopora.order.dto.CreateOrderRequest;
 import com.shopora.order.dto.OrderResponse;
 import com.shopora.order.service.OrderService;
+
 import jakarta.validation.Valid;
-import java.util.List;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/orders")
-@CrossOrigin(origins = "*")
 public class OrderController {
+
   private final OrderService orderService;
 
   public OrderController(OrderService orderService) {
@@ -20,26 +30,25 @@ public class OrderController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  public OrderResponse create(@Valid @RequestBody CreateOrderRequest request) {
-    return orderService.createOrder(request);
+  public OrderResponse create(
+      @RequestHeader("X-User-Id") String authenticatedUserId,
+      @Valid @RequestBody CreateOrderRequest request) {
+
+    return orderService.createOrder(authenticatedUserId, request);
   }
 
   @GetMapping("/{id}")
-  public OrderResponse get(@PathVariable String id) {
-    return orderService.getOrder(id);
+  public OrderResponse get(
+      @RequestHeader("X-User-Id") String authenticatedUserId,
+      @PathVariable String id) {
+
+    return orderService.getOrder(authenticatedUserId, id);
   }
 
   @GetMapping
-  public List<OrderResponse> list(@RequestParam(required = false) String userId) {
-    if (userId != null && !userId.isBlank()) {
-      return orderService.getOrdersByUser(userId);
-    }
-    return java.util.Collections.emptyList();
-  }
+  public List<OrderResponse> list(
+      @RequestHeader("X-User-Id") String authenticatedUserId) {
 
-  @PatchMapping("/{id}/payment-status")
-  public OrderResponse updatePaymentStatus(
-      @PathVariable String id, @RequestParam String paymentStatus) {
-    return orderService.updatePaymentStatus(id, paymentStatus);
+    return orderService.getOrdersByUser(authenticatedUserId);
   }
 }

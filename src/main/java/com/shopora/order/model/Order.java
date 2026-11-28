@@ -1,34 +1,44 @@
 package com.shopora.order.model;
 
-import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+
 @Entity
 @Table(name = "orders")
 public class Order {
-  @Id private String id;
+
+  @Id
+  private String id;
 
   @Column(nullable = false)
   private String userId;
 
-  @Column(nullable = false)
+  @Column(nullable = false, precision = 12, scale = 2)
   private BigDecimal subtotal = BigDecimal.ZERO;
 
-  @Column(nullable = false)
+  @Column(nullable = false, precision = 12, scale = 2)
   private BigDecimal discount = BigDecimal.ZERO;
 
-  @Column(nullable = false)
+  @Column(nullable = false, precision = 12, scale = 2)
   private BigDecimal shipping = BigDecimal.ZERO;
 
-  @Column(nullable = false)
+  @Column(nullable = false, precision = 12, scale = 2)
   private BigDecimal total = BigDecimal.ZERO;
 
   @Column(nullable = false)
-  private String orderStatus = "PLACED";
+  private String orderStatus = "PENDING_PAYMENT";
 
   @Column(nullable = false)
   private String paymentStatus = "PENDING";
@@ -36,12 +46,20 @@ public class Order {
   @Column(nullable = false)
   private LocalDateTime createdAt = LocalDateTime.now();
 
-  @Embedded private ShippingAddress shippingAddress;
+  @Column
+  private LocalDateTime updatedAt;
 
-  @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
-  private List<OrderItem> items = new ArrayList<>();
+  @Embedded
+  private ShippingAddress shippingAddress;
 
-  public Order() {}
+  @OneToMany(
+      mappedBy = "order",
+      cascade = CascadeType.ALL,
+      orphanRemoval = true,
+      fetch = FetchType.LAZY)
+  private final List<OrderItem> items = new ArrayList<>();
+
+  protected Order() {}
 
   public Order(
       String userId,
@@ -49,110 +67,99 @@ public class Order {
       BigDecimal discount,
       BigDecimal shipping,
       BigDecimal total,
-      String orderStatus,
-      String paymentStatus,
       ShippingAddress shippingAddress,
       List<OrderItem> items) {
+
     this.id = UUID.randomUUID().toString();
     this.userId = userId;
     this.subtotal = subtotal;
     this.discount = discount;
     this.shipping = shipping;
     this.total = total;
-    this.orderStatus = orderStatus;
-    this.paymentStatus = paymentStatus;
+    this.orderStatus = "PENDING_PAYMENT";
+    this.paymentStatus = "PENDING";
+    this.createdAt = LocalDateTime.now();
     this.shippingAddress = shippingAddress;
+    setItems(items);
+  }
+
+  public void setItems(List<OrderItem> items) {
+    this.items.clear();
+
     if (items != null) {
-      this.items = items;
-      this.items.forEach(i -> i.setOrder(this));
+      for (OrderItem item : items) {
+        item.setOrder(this);
+        this.items.add(item);
+      }
     }
+  }
+
+  public void applyPaymentResult(String status) {
+    if (!"SUCCESS".equals(status) && !"FAILED".equals(status)) {
+      throw new IllegalArgumentException("Unsupported payment status: " + status);
+    }
+
+    if ("SUCCESS".equals(paymentStatus)) {
+      if (!"SUCCESS".equals(status)) {
+        throw new IllegalStateException("A successful payment cannot be downgraded");
+      }
+      return;
+    }
+
+    if ("CANCELLED".equals(orderStatus)) {
+      throw new IllegalStateException("A cancelled order cannot receive payment updates");
+    }
+
+    this.paymentStatus = status;
+    this.orderStatus = "SUCCESS".equals(status) ? "PROCESSING" : "PENDING_PAYMENT";
+    this.updatedAt = LocalDateTime.now();
   }
 
   public String getId() {
     return id;
   }
 
-  public void setId(String id) {
-    this.id = id;
-  }
-
   public String getUserId() {
     return userId;
-  }
-
-  public void setUserId(String userId) {
-    this.userId = userId;
   }
 
   public BigDecimal getSubtotal() {
     return subtotal;
   }
 
-  public void setSubtotal(BigDecimal subtotal) {
-    this.subtotal = subtotal;
-  }
-
   public BigDecimal getDiscount() {
     return discount;
-  }
-
-  public void setDiscount(BigDecimal discount) {
-    this.discount = discount;
   }
 
   public BigDecimal getShipping() {
     return shipping;
   }
 
-  public void setShipping(BigDecimal shipping) {
-    this.shipping = shipping;
-  }
-
   public BigDecimal getTotal() {
     return total;
-  }
-
-  public void setTotal(BigDecimal total) {
-    this.total = total;
   }
 
   public String getOrderStatus() {
     return orderStatus;
   }
 
-  public void setOrderStatus(String orderStatus) {
-    this.orderStatus = orderStatus;
-  }
-
   public String getPaymentStatus() {
     return paymentStatus;
-  }
-
-  public void setPaymentStatus(String paymentStatus) {
-    this.paymentStatus = paymentStatus;
   }
 
   public LocalDateTime getCreatedAt() {
     return createdAt;
   }
 
-  public void setCreatedAt(LocalDateTime createdAt) {
-    this.createdAt = createdAt;
+  public LocalDateTime getUpdatedAt() {
+    return updatedAt;
   }
 
   public ShippingAddress getShippingAddress() {
     return shippingAddress;
   }
 
-  public void setShippingAddress(ShippingAddress shippingAddress) {
-    this.shippingAddress = shippingAddress;
-  }
-
   public List<OrderItem> getItems() {
     return items;
-  }
-
-  public void setItems(List<OrderItem> items) {
-    this.items = items;
   }
 }

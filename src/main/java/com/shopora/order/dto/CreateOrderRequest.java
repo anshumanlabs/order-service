@@ -1,27 +1,27 @@
 package com.shopora.order.dto;
 
-import java.math.BigDecimal;
 import java.util.List;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
 public record CreateOrderRequest(
-    String userId,
-    List<CreateOrderItem> items,
-    CreateShippingAddress shippingAddress,
-    BigDecimal subtotal,
-    BigDecimal discount,
-    BigDecimal shipping,
-    BigDecimal total,
-    String orderStatus,
-    String paymentStatus) {
+    @NotEmpty List<@Valid CreateOrderItem> items,
+    @NotNull @Valid CreateShippingAddress shippingAddress) {
+
   public record CreateOrderItem(
-      String productId, String name, String image, BigDecimal price, int quantity) {}
+      @NotBlank String productId,
+      @Positive int quantity) {}
 
   public record CreateShippingAddress(
-      String fullName,
-      String email,
-      String phone,
-      String address,
-      String city,
-      String state,
-      String pincode) {}
+      @NotBlank String fullName,
+      @NotBlank String email,
+      @NotBlank String phone,
+      @NotBlank String address,
+      @NotBlank String city,
+      @NotBlank String state,
+      @NotBlank String pincode) {}
 }
