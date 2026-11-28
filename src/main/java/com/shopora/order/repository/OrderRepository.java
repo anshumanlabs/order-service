@@ -39,4 +39,14 @@ public interface OrderRepository extends JpaRepository<Order, String> {
   List<Order> findAllByUserIdFetchItems(@Param("userId") String userId);
 
   Optional<Order> findByIdAndUserId(String id, String userId);
+
+  @Query("""
+      select count(o)
+      from Order o
+      left join o.items i
+      where o.userId = :userId
+      and o.paymentStatus = 'SUCCESS'
+      and i.productId = :productId
+      """)
+  Long countPurchasedOrders(@Param("userId") String userId, @Param("productId") String productId);
 }

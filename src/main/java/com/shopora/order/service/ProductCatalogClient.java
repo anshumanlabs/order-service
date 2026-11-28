@@ -22,4 +22,18 @@ public class ProductCatalogClient {
         .retrieve()
         .body(ProductPricingResponse.class);
   }
+
+  public void restoreStock(Long productId, int quantity) {
+    restClient.post()
+        .uri("/api/products/{id}/restore?quantity={quantity}", productId, quantity)
+        .retrieve()
+        .toBodilessEntity();
+  }
+
+  public void reserveStock(Long productId, int quantity) {
+    restClient.post()
+        .uri("/api/products/{id}/reserve?quantity={quantity}", productId, quantity)
+        .retrieve()
+        .toBodilessEntity();
+  }
 }

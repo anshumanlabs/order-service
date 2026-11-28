@@ -115,6 +115,17 @@ public class Order {
     this.updatedAt = LocalDateTime.now();
   }
 
+  public void cancel() {
+    if ("CANCELLED".equals(orderStatus)) {
+      throw new IllegalStateException("Order is already cancelled");
+    }
+    if ("DELIVERED".equals(orderStatus)) {
+      throw new IllegalStateException("A delivered order cannot be cancelled");
+    }
+    this.orderStatus = "CANCELLED";
+    this.updatedAt = LocalDateTime.now();
+  }
+
   public String getId() {
     return id;
   }

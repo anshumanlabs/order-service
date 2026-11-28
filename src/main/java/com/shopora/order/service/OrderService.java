@@ -64,7 +64,7 @@ public class OrderService {
 
       if (product == null || !product.active()) {
         throw new ResponseStatusException(
-            HttpStatus.UNPROCESSABLE_ENTITY,
+            HttpStatus.UNPROCESSABLE_CONTENT,
             "Product is unavailable: " + requestedItem.productId());
       }
 
@@ -111,6 +111,17 @@ public class OrderService {
         address,
         orderItems);
 
+    // Reserve stock atomically before persisting the order
+    for (CreateOrderRequest.CreateOrderItem requestedItem : request.items()) {
+      try {
+        productCatalogClient.reserveStock(Long.valueOf(requestedItem.productId()), requestedItem.quantity());
+      } catch (Exception exception) {
+        throw new ResponseStatusException(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "Product catalog is unavailable to reserve stock");
+      }
+    }
+
     return toResponse(orderRepository.save(order));
   }
 
@@ -148,12 +159,44 @@ public class OrderService {
     return toResponse(orderRepository.save(order));
   }
 
+  @Transactional
+  public void cancelOrder(String userId, String orderId) {
+
+    Order order = orderRepository.findOwnedOrder(orderId, userId)
+        .orElseThrow(() -> new OrderNotFoundException(orderId));
+
+    if (!order.getOrderStatus().equals("PENDING_PAYMENT")
+        && !order.getOrderStatus().equals("PROCESSING")) {
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT, "Order cannot be cancelled at this stage");
+    }
+
+    if ("FAILED".equals(order.getPaymentStatus())) {
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT, "Order with failed payment cannot be cancelled");
+    }
+
+    // Restore stock for each item
+    for (OrderItem item : order.getItems()) {
+      try {
+        productCatalogClient.restoreStock(Long.valueOf(item.getProductId()), item.getQuantity());
+      } catch (Exception exception) {
+        throw new ResponseStatusException(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "Product catalog is unavailable to restore stock");
+      }
+    }
+
+    order.cancel();
+    orderRepository.save(order);
+  }
+
   private ProductPricingResponse fetchProduct(String productId) {
     try {
       return productCatalogClient.getProduct(productId);
     } catch (HttpClientErrorException.NotFound exception) {
       throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
+          HttpStatus.UNPROCESSABLE_CONTENT,
           "Unknown product: " + productId);
     } catch (RestClientException exception) {
       throw new ResponseStatusException(

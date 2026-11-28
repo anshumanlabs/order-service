@@ -3,6 +3,7 @@ package com.shopora.order.api;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +38,15 @@ public class OrderController {
     return orderService.createOrder(authenticatedUserId, request);
   }
 
+  @PostMapping("/from-cart")
+  @ResponseStatus(HttpStatus.CREATED)
+  public OrderResponse fromCart(
+      @RequestHeader("X-User-Id") String authenticatedUserId,
+      @Valid @RequestBody CreateOrderRequest request) {
+
+    return orderService.createOrder(authenticatedUserId, request);
+  }
+
   @GetMapping("/{id}")
   public OrderResponse get(
       @RequestHeader("X-User-Id") String authenticatedUserId,
@@ -50,5 +60,14 @@ public class OrderController {
       @RequestHeader("X-User-Id") String authenticatedUserId) {
 
     return orderService.getOrdersByUser(authenticatedUserId);
+  }
+
+  @DeleteMapping("/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void cancel(
+      @RequestHeader("X-User-Id") String authenticatedUserId,
+      @PathVariable String id) {
+
+    orderService.cancelOrder(authenticatedUserId, id);
   }
 }
